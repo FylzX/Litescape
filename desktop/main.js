@@ -54,6 +54,12 @@ function openOutside(url) {
   if (/^https?:/.test(url)) shell.openExternal(url);
 }
 
+// `npm start` keeps its folders, schematic list, test server and lock apart from the installed app's ("Litescape Dev").
+// An explicit --user-data-dir still wins. This runs before the lock, which lives in userData.
+if (!app.isPackaged && !app.commandLine.getSwitchValue('user-data-dir')) {
+  app.setPath('userData', `${app.getPath('userData')} Dev`);
+}
+
 // The game opens litescape://open from /litweb and its chat link. A second launch hands off to this window.
 if (!app.requestSingleInstanceLock()) app.exit();
 // Windows shows notifications only for the ID the installer gave the Start Menu shortcut (appId in package.json).
