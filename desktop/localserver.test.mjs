@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { acceptEula, eulaAccepted, findJava, LocalServer, setupServer } from './localserver.js';
+import { acceptEula, eulaAccepted, findJava, javaDirs, LocalServer, setupServer } from './localserver.js';
 
 // The fake Java is a shell script
 const skip = process.platform === 'win32';
@@ -69,6 +69,34 @@ test('findJava picks the newest Java that is new enough', { skip }, async () => 
     major: 90,
   });
   assert.equal((await findJava([path.join(tmp, 'runtime', 'java-runtime-gamma')], 99))?.bin, undefined);
+});
+
+test('findJava finds Java from Homebrew, SDKMAN, asdf and mise without their PATH', { skip }, async () => {
+  // Like an app opened from the Dock: no JAVA_HOME, and the managers' bin folders aren't on the PATH
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'litescape-home-'));
+  const brew = path.join(home, 'brew');
+  const roots = { vanilla: [], prism: [], modrinth: [], curseforge: [] };
+  // Another formula's java must not count: only the openjdk kegs are scanned
+  fakeJava(path.join(brew, 'Cellar', 'other', '1'), 99);
+  fakeJava(path.join(brew, 'Cellar', 'openjdk@25', '25.0.1'), 90);
+  fs.mkdirSync(path.join(brew, 'opt'));
+  fs.symlinkSync('../Cellar/other/1', path.join(brew, 'opt', 'other'));
+  fs.symlinkSync('../Cellar/openjdk@25/25.0.1', path.join(brew, 'opt', 'openjdk@25'));
+  const find = () => findJava(javaDirs(roots, {}, home, [brew]), 25);
+  assert.deepEqual(await find(), { bin: path.join(brew, 'opt', 'openjdk@25', 'bin', 'java'), major: 90 });
+  for (const [dir, major] of [
+    ['.sdkman/candidates/java/25.0.1-tem', 91],
+    ['.asdf/installs/java/temurin-25.0.1', 92],
+    ['.local/share/mise/installs/java/25.0.1', 93],
+  ]) {
+    const bin = fakeJava(path.join(home, dir), major);
+    assert.deepEqual(await find(), { bin, major });
+  }
+  const xdg = fakeJava(path.join(home, 'xdg', 'mise', 'installs', 'java', '25.0.2'), 94);
+  assert.deepEqual(await findJava(javaDirs(roots, { XDG_DATA_HOME: path.join(home, 'xdg') }, home, [brew]), 25), {
+    bin: xdg,
+    major: 94,
+  });
 });
 
 test('sets up the server, runs commands and stops', { skip }, async (t) => {
