@@ -27,6 +27,7 @@
       "instances.js",
       "litematic.js",
       "localserver.js",
+      "menu.js",
       "logo.svg",
       "preload.cjs",
       "server.html",
