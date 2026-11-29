@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell } from 'electron';
+import { fits } from './bounds.js';
 import { setupFarm } from './farmwindow.js';
 import {
   bundledMods,
@@ -298,6 +299,43 @@ function openSettings() {
   settingsWin.loadFile('settings.html');
 }
 
+// The main window reopens at its last size and place, and maximized if it was. Other windows keep their fixed sizes.
+// window.json holds only this, so an unreadable or half-written file just means the default 1440×900 next launch.
+const BOUNDS = () => path.join(app.getPath('userData'), 'window.json');
+function savedBounds() {
+  try {
+    return JSON.parse(fs.readFileSync(BOUNDS(), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+function keepBounds(w) {
+  let timer;
+  let last = null;
+  // Normal bounds, so a maximized window unmaximizes to the size it had before.
+  const state = () => (w.isMinimized() ? null : { ...w.getNormalBounds(), maximized: w.isMaximized() });
+  const save = () => {
+    clearTimeout(timer);
+    // Fullscreen isn't a size to reopen at. A minimized window has no reliable state, so it writes the last one seen.
+    if (w.isDestroyed() || w.isFullScreen()) return;
+    const bounds = state() ?? last;
+    if (!bounds) return;
+    try {
+      fs.mkdirSync(path.dirname(BOUNDS()), { recursive: true });
+      fs.writeFileSync(BOUNDS(), JSON.stringify(bounds));
+    } catch (e) {
+      console.warn("Couldn't save the window size:", e.message);
+    }
+  };
+  const later = () => {
+    if (!w.isFullScreen()) last = state() ?? last;
+    clearTimeout(timer);
+    timer = setTimeout(save, 500);
+  };
+  for (const event of ['resize', 'move', 'maximize', 'unmaximize']) w.on(event, later);
+  w.on('close', save);
+}
+
 const REPO = 'https://github.com/GA16-24/Litescape';
 
 function setupMenu() {
@@ -344,14 +382,20 @@ function setupMenu() {
 app.whenReady().then(() => {
   let current = null;
   setupTheme();
+  const saved = savedBounds();
+  // Bounds on a monitor that's gone (or garbage) fall back to the default size, placed by the OS.
+  const onScreen = fits(saved, screen.getAllDisplays());
   win = new BrowserWindow({
     width: 1440,
     height: 900,
+    ...(onScreen && { x: saved.x, y: saved.y, width: saved.width, height: saved.height }),
     title: 'Litescape',
     backgroundColor: '#171a21',
     ...(process.platform === 'darwin' && { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 20 } }),
     webPreferences: { preload: path.join(import.meta.dirname, 'preload.cjs') },
   });
+  if (saved?.maximized === true) win.maximize();
+  keepBounds(win);
   setupInstaller(win);
   setupMenu();
   if (process.platform === 'darwin') win.webContents.on('dom-ready', () => win.webContents.insertCSS(MAC_CHROME));
