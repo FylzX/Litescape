@@ -4,8 +4,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, protocol, session } from 'electron';
-import { blocksDir, blockTable, jobOf, schematicFiles, viewOf } from './farm.js';
+import { app, BrowserWindow, dialog, Notification, protocol, session } from 'electron';
+import { blocksDir, blockTable, farmNotice, jobOf, schematicFiles, viewOf } from './farm.js';
 import { mcBase, readZipEntry } from './instances.js';
 import { readLitematic } from './litematic.js';
 import { acceptEula, eulaAccepted } from './localserver.js';
@@ -59,13 +59,33 @@ export function setupFarm({ mod, server, serverDir, startServer, instanceDirs, o
     return listed.files;
   };
   const table = () => mod && blockTable(blocksDir(mcBase(mod.mc)));
-  let run = null; // the test this window started: { id, modified, state, error }, until the server reports on it
+  let run = null; // the test this window started: { id, name, modified, state, error }, until the server reports on it
+  // The server's report once it's about this window's test, else the window's own state for it
+  const latest = () =>
+    run && run.state === 'sent' && server.farm && (server.farm.id === run.id || server.farm.state === 'error')
+      ? server.farm
+      : run;
+
+  const focused = () => farmWin !== null && !farmWin.isDestroyed() && farmWin.isFocused();
+  let note = null; // kept, or Electron may collect it and drop its click handler
+  function noticeEnd() {
+    const f = latest();
+    const n = f && !run.noticed && farmNotice(f, run.name, focused());
+    if (!n) return;
+    run.noticed = true; // once per run, even if the player saw it end
+    if (!n.show || !Notification.isSupported()) return;
+    note = new Notification({ title: n.title, body: n.body });
+    note.on('click', () => {
+      // The player is in another app. Elsewhere app.focus() would raise the main window too.
+      if (process.platform === 'darwin') app.focus({ steal: true });
+      openFarm();
+    });
+    note.show();
+  }
+  server.on('farm', noticeEnd);
 
   const farmStatus = () => {
-    const f =
-      run && run.state === 'sent' && server.farm && (server.farm.id === run.id || server.farm.state === 'error')
-        ? server.farm
-        : run;
+    const f = latest();
     // modified: the file's version the run used, so the page doesn't show its results on an edited file
     return {
       ...(f || {}),
@@ -79,10 +99,11 @@ export function setupFarm({ mod, server, serverDir, startServer, instanceDirs, o
   async function startFarm(q) {
     const file = files().find((f) => f.id === q.get('id'));
     if (!file) return json({ error: 'That schematic file is gone' }, 404);
-    const job = jobOf(readLitematic(fs.readFileSync(file.path)), file.id, q);
+    const s = readLitematic(fs.readFileSync(file.path));
+    const job = jobOf(s, file.id, q);
     if (q.get('agree') === '1') acceptEula(serverDir());
     if (!eulaAccepted(serverDir())) return json({ error: 'Agree to the Minecraft EULA first' }, 409);
-    run = { id: file.id, modified: file.modified, state: 'server' };
+    run = { id: file.id, name: s.name || file.name, modified: file.modified, state: 'server' };
     const mine = run;
     (async () => {
       try {
@@ -95,7 +116,9 @@ export function setupFarm({ mod, server, serverDir, startServer, instanceDirs, o
         mine.state = 'sent';
         server.send('litweb-farm run');
       } catch (e) {
-        if (run === mine) run = { ...mine, state: 'error', error: e.message };
+        if (run !== mine) return;
+        run = { ...mine, state: 'error', error: e.message };
+        noticeEnd();
       }
     })();
     return json(farmStatus());
@@ -125,6 +148,7 @@ export function setupFarm({ mod, server, serverDir, startServer, instanceDirs, o
         return post ? startFarm(q) : json(farmStatus());
       case '/api/farm/stop':
         if (!post) return json({ error: 'Use POST' }, 405);
+        if (run) run.noticed = true; // the player ended it, so nothing to tell them
         if (run?.state === 'sent') server.send('litweb-farm stop');
         else if (run) run = { ...run, state: 'stopped' };
         return json(farmStatus());
@@ -175,8 +199,11 @@ export function setupFarm({ mod, server, serverDir, startServer, instanceDirs, o
   });
 
   let farmWin = null;
-  return function openFarm() {
-    if (farmWin && !farmWin.isDestroyed()) return farmWin.focus();
+  function openFarm() {
+    if (farmWin && !farmWin.isDestroyed()) {
+      if (farmWin.isMinimized()) farmWin.restore();
+      return farmWin.focus();
+    }
     farmWin = new BrowserWindow({
       width: 1280,
       height: 820,
@@ -194,5 +221,6 @@ export function setupFarm({ mod, server, serverDir, startServer, instanceDirs, o
       openOutside(url);
     });
     farmWin.loadURL(`${ORIGIN}/index.html`);
-  };
+  }
+  return openFarm;
 }
