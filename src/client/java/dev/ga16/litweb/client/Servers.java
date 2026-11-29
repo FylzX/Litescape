@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 import dev.ga16.litweb.LitWeb;
+import dev.ga16.litweb.SaveFile;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -49,7 +50,13 @@ final class Servers {
 
 	static {
 		migrate();
-		known = load();
+		Map<String, Entry> m;
+		try {
+			m = load();
+		} catch (IOException e) { // SaveFile logged why, and remember() won't save over it
+			m = new LinkedHashMap<>();
+		}
+		known = m;
 	}
 
 	/** The server or world the client is in, or null in the menus. Client thread. */
@@ -81,7 +88,13 @@ final class Servers {
 			// Another game on the same account may save at the same time; the lock keeps either from dropping the other's servers.
 			try (FileChannel ch = FileChannel.open(DIR.resolve("servers.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
 				ch.lock(); // released when the channel closes
-				known.putAll(load());
+				Map<String, Entry> saved;
+				try {
+					saved = load();
+				} catch (IOException unreadable) {
+					return; // SaveFile logged why; don't save over it
+				}
+				known.putAll(saved);
 				known.put(id.key(), e);
 				Path tmp = Files.createTempFile(DIR, "servers", ".tmp");
 				Files.writeString(tmp, GSON.toJson(known));
@@ -155,16 +168,10 @@ final class Servers {
 		}
 	}
 
-	private static Map<String, Entry> load() {
-		try {
-			if (Files.exists(FILE)) {
-				Map<String, Entry> m = GSON.fromJson(Files.readString(FILE), new TypeToken<LinkedHashMap<String, Entry>>() {}.getType());
-				if (m != null) return m;
-			}
-		} catch (Exception e) {
-			LitWeb.LOG.warn("Could not read the remembered server list", e);
-		}
-		return new LinkedHashMap<>();
+	/** Throws only if the file can't be read or moved aside, so a save that loads first never replaces it. */
+	private static Map<String, Entry> load() throws IOException {
+		Map<String, Entry> m = SaveFile.read(FILE, json -> GSON.fromJson(json, new TypeToken<LinkedHashMap<String, Entry>>() {}.getType()));
+		return m == null ? new LinkedHashMap<>() : m;
 	}
 
 	private Servers() {}
