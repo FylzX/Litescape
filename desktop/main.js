@@ -1,6 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  ipcMain,
+  Menu,
+  Notification,
+  nativeTheme,
+  screen,
+  shell,
+} from 'electron';
 import { fits } from './bounds.js';
 import { setupFarm } from './farmwindow.js';
 import { choose, lang, t, use } from './i18n.js';
@@ -19,6 +30,7 @@ import {
 } from './instances.js';
 import { acceptEula, eulaAccepted, findJava, javaDirs, LocalServer } from './localserver.js';
 import { viewMenu } from './menu.js';
+import { check, DAY, DOWNLOAD, firstNotice, newer, report } from './update.js';
 
 // The mod serves the viewer on the first free port in 8723-8732 (WebServer.java).
 const PORTS = Array.from({ length: 10 }, (_, i) => 8723 + i);
@@ -382,6 +394,54 @@ function keepBounds(w) {
   w.on('close', save);
 }
 
+// The waiting page shows a newer release with a Download button. The game can open the app straight into the viewer,
+// so a player who always starts there may never see that page: one notification per version covers them.
+let checkForUpdates = () => {};
+function setupUpdates() {
+  const file = path.join(app.getPath('userData'), 'update.json');
+  const current = app.getVersion();
+  let found = Promise.resolve(null);
+  let note = null; // kept, or Electron may collect it and drop its click handler
+  let checking = null; // a second click while a check runs doesn't stack a second dialog
+  const auto = () => {
+    found = check(file)
+      .then((latest) => newer(current, latest))
+      .catch(() => null); // offline, rate limited or behind a proxy, with nothing cached: try again next time
+    found.then((version) => {
+      if (!version || !Notification.isSupported() || !firstNotice(file, version)) return;
+      note = new Notification({
+        title: t('Litescape {version} is out', { version }),
+        body: t('Click to open the download page.'),
+      });
+      note.on('click', () => openOutside(DOWNLOAD));
+      note.show();
+    });
+  };
+  auto();
+  setInterval(auto, DAY);
+  handle('update', async () => {
+    const version = await found;
+    return version && { version, current };
+  });
+  const manual = async () => {
+    // The window the player asked from. The main window may be closed while Farm Test is open.
+    const parent = BrowserWindow.getFocusedWindow();
+    let latest, error;
+    try {
+      latest = await check(file, true);
+      found = Promise.resolve(newer(current, latest));
+    } catch (e) {
+      error = e;
+    }
+    const box = report(current, latest, error);
+    const { response } = await (parent && !parent.isDestroyed()
+      ? dialog.showMessageBox(parent, box)
+      : dialog.showMessageBox(box));
+    if (box.download && response === 0) openOutside(DOWNLOAD);
+  };
+  checkForUpdates = () => (checking ??= manual().finally(() => (checking = null)));
+}
+
 const REPO = 'https://github.com/GA16-24/Litescape';
 
 // Electron labels its roles in English on every OS, so each role item gets a translated label. The role keeps its
@@ -396,11 +456,13 @@ function setupMenu() {
   const settings = { label: t('Settings…'), accelerator: 'CmdOrCtrl+,', click: openSettings };
   const testServer = { label: t('Test Server…'), accelerator: 'CmdOrCtrl+Shift+S', click: openServer };
   const farmTest = { label: t('Farm Test…'), accelerator: 'CmdOrCtrl+Shift+F', click: () => openFarm() };
+  const updates = { label: t('Check for Updates…'), click: () => checkForUpdates() };
   const first = mac
     ? {
         label: app.name,
         submenu: [
           role('about', 'About {app}'),
+          updates,
           SEP,
           settings,
           farmTest,
@@ -475,6 +537,7 @@ function setupMenu() {
     submenu: [
       { label: t('Litescape Wiki'), click: () => openOutside(`${REPO}/wiki`) },
       { label: t('Report a Bug…'), click: () => openOutside(bugForm) },
+      ...(process.platform === 'darwin' ? [] : [SEP, updates]),
     ],
   };
   Menu.setApplicationMenu(Menu.buildFromTemplate([first, edit, viewMenu(process.platform, role), windowMenu, help]));
@@ -500,6 +563,7 @@ app.whenReady().then(async () => {
   keepBounds(win);
   setupInstaller(win);
   setupMenu();
+  setupUpdates();
   if (process.platform === 'darwin') win.webContents.on('dom-ready', () => win.webContents.insertCSS(MAC_CHROME));
   win.webContents.setWindowOpenHandler(({ url }) => {
     openOutside(url);
