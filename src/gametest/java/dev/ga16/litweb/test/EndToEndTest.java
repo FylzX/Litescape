@@ -185,6 +185,9 @@ public class EndToEndTest implements FabricClientGameTest {
 				JsonObject st = json(save("status-placement.json", call(ctx, "GET", "/api/status?type=placement&id=" + placement)));
 				JsonArray c = st.getAsJsonArray("counts");
 				check(c.get(1).getAsInt() > 0 && c.get(2).getAsInt() > 0 && c.get(3).getAsInt() == 1 && c.get(4).getAsInt() >= 1 && c.get(6).getAsInt() == 2, "placement status counts " + c);
+				// A page in the background asks for the counts alone.
+				JsonObject light = json(call(ctx, "GET", "/api/status?type=placement&id=" + placement + "&counts=1"));
+				check(light.get("counts").equals(c) && !light.has("status"), "counts-only status: " + light);
 
 				check(state.getAsJsonObject("terrain").get("capture").getAsBoolean(), "the host may capture surroundings: " + state.get("terrain"));
 				// The server says its version in the config reply, so the page can tell a player when the server's Litescape is older.
@@ -194,6 +197,7 @@ public class EndToEndTest implements FabricClientGameTest {
 				String st3 = "";
 				for (int i = 0; i < 40 && !st3.contains("\"sharedId\":\"" + shared); i++, ctx.waitTicks(5)) st3 = call(ctx, "GET", "/api/state");
 				check(st3.contains("\"sharedId\":\"" + shared), "shared list push reached the client");
+				check(st3.contains("\"listed\":true"), "the state says the server's list has arrived");
 				check(st3.contains("\"access\":\"private\""), "a new share starts private");
 				save("state-3.json", st3);
 				JsonObject sv = json(save("view-shared.json", call(ctx, "GET", "/api/view?type=shared&id=" + shared)));
