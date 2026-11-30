@@ -1,3 +1,4 @@
+import { hashOf, showHash } from './hash.js';
 import { fmt, LANGS, lang, MC_LOCALE, t, translateDom } from './i18n.js';
 import { holdImeKeys } from './ime.js';
 import { Iris } from './iris.js';
@@ -532,8 +533,6 @@ function firstToDo() {
   return k < 0 ? values.length : starts.findIndex((s) => s > k) - 1;
 }
 
-const hashOf = (desc) => `#/${desc.type}${desc.id ? `/${desc.id}` : ''}`;
-
 // The desktop app can show a view in another window. A browser has tabs for that, so there it isn't offered.
 const canPopOut = !!window.litescape?.openWindow;
 const popKey = (e) => canPopOut && (isMac ? e.metaKey : e.ctrlKey);
@@ -544,7 +543,8 @@ async function openInNewWindow(desc) {
     });
 }
 
-async function open(desc, { force = false } = {}) {
+/** Opens a view. `replace` is for one the player didn't pick, so it adds no history entry for Back to return to. */
+async function open(desc, { force = false, replace = false } = {}) {
   if (!desc) return;
   const { at, ...view } = desc; // a block to look at once, from a portal row's link
   desc = view;
@@ -552,8 +552,7 @@ async function open(desc, { force = false } = {}) {
   const changedView = key !== keyOf(S.desc);
   S.desc = desc;
   S.focus = at && { key, at };
-  const hash = hashOf(desc);
-  if (location.hash !== hash) history.replaceState(null, '', hash);
+  showHash(hashOf(desc), changedView && !replace);
   if (!force && !changedView && S.data) return focusBlock();
   if (changedView) {
     // Picking in the view belongs to the view it started in
@@ -1193,7 +1192,7 @@ function onState() {
               : sharedList().find((s) => !isHidden(s) && !isPending(s))
                 ? { type: 'shared', id: sharedList().find((s) => !isHidden(s) && !isPending(s)).id }
                 : null;
-    if (first) open(first);
+    if (first) open(first, { replace: true });
     else {
       showOverlay(emptyHtml(isLive() ? 'selection' : a.inWorld ? 'nothing-shared' : 'world'));
       renderAll();
@@ -1233,11 +1232,17 @@ function exists(d) {
   return false;
 }
 
-function parseHash() {
-  const [, type, id, pos] = location.hash.split('/');
+function parseHash(hash = location.hash) {
+  const [, type, id, pos] = hash.split('/');
   const at = pos?.split(',').map(Number);
   if (!['selection', 'placement', 'shared', 'file'].includes(type)) return null;
-  return { type, id: id || undefined, ...(at?.length === 3 && at.every(Number.isFinite) && { at }) };
+  let raw;
+  try {
+    raw = id && decodeURIComponent(id);
+  } catch {
+    return null; // a hand-edited hash with a broken escape
+  }
+  return { type, id: raw || undefined, ...(at?.length === 3 && at.every(Number.isFinite) && { at }) };
 }
 
 function clearScene() {
@@ -3527,7 +3532,8 @@ async function unshare(sharedId, placementId) {
   try {
     await api(`api/unshare?id=${encodeURIComponent(sharedId)}`, { method: 'POST' });
     const pid = placementId || S.api.placements?.find((p) => p.sharedId === sharedId)?.id;
-    if (pid && S.desc?.type === 'shared' && S.desc.id === sharedId) open({ type: 'placement', id: pid });
+    if (pid && S.desc?.type === 'shared' && S.desc.id === sharedId)
+      open({ type: 'placement', id: pid }, { replace: true });
     toast(
       t('Stopped sharing'),
       t('Other players can no longer see it.'),
@@ -4756,6 +4762,8 @@ const KEYS = [
       [t('Command palette'), '?'],
       [t('Sidebar'), MOD, 'B'],
       [t('Details panel'), 'I'],
+      // The browser's own keys; the desktop app adds the same ones.
+      [t('Back or forward between views'), ...(isMac ? [`${MOD} [`, `${MOD} ]`] : ['Alt ←', 'Alt →'])],
     ],
   ],
   [
@@ -4764,6 +4772,7 @@ const KEYS = [
       [t('Orbit'), t('Drag')],
       [t('Pan'), t('Right-drag')],
       [t('Zoom'), t('Scroll')],
+      [t('Back or forward between views'), t('Side buttons')],
     ],
   ],
 ];
@@ -5046,8 +5055,20 @@ addEventListener('storage', (e) => {
   }
   if ($('settings').open) syncSettings();
 });
-addEventListener('hashchange', () => {
+// Back, Forward or an edited hash. The browser already moved, so this adds no entry of its own. Not hashchange: it
+// skips entries whose query differs, from before a server switch.
+addEventListener('popstate', () => {
+  history.replaceState(null, '', pageUrl() + location.hash); // an entry from before a server switch names the old one
   const d = parseHash();
+  if (d && exists(d)) open(d, { replace: true });
+  else if (S.desc) showHash(hashOf(S.desc), false); // another server's view, or one that's gone: name the open one
+});
+// A view link (Connected parts, Portals) opens through open(), so a block in the open view adds no history entry.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest?.('a[href^="#/"]');
+  if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // keep new-tab clicks
+  e.preventDefault();
+  const d = parseHash(a.getAttribute('href'));
   if (d && exists(d)) open(d);
 });
 document.addEventListener('visibilitychange', () => {
