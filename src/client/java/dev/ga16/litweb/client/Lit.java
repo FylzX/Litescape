@@ -1,6 +1,8 @@
 package dev.ga16.litweb.client;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.mojang.serialization.DynamicOps;
 import dev.ga16.litweb.Volume;
@@ -34,10 +36,14 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.core.Vec3i;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.DyeColor;
@@ -334,17 +340,35 @@ final class Lit {
 		return out;
 	}
 
-	/**
-	 * A sign's front text as [text color, outline color or -1, line 1, ..., line 4], colored as SignRenderer draws
-	 * it with the outline glowing text gets; null when the block entity has no front text or it is blank.
-	 */
+	/** A sign's text as [front, back] (see side()), or null when both sides are blank. */
 	private static @Nullable JsonArray sign(CompoundTag entity, DynamicOps<Tag> ops) {
-		if (!entity.contains("front_text")) return null;
+		JsonArray out = new JsonArray();
+		out.add(side(entity, "front_text", ops));
+		out.add(side(entity, "back_text", ops));
+		return out.get(0).isJsonNull() && out.get(1).isJsonNull() ? null : out;
+	}
+
+	/**
+	 * One side as [text color, outline color or -1, 4 lines], colored as SignRenderer draws it. A line is [[text, color or
+	 * -1, style bits: bold 1, italic 2, underlined 4, struck 8, obfuscated 16], ...]; obfuscated letters go as "?"s.
+	 */
+	private static JsonElement side(CompoundTag entity, String key, DynamicOps<Tag> ops) {
+		if (!(entity.get(key) instanceof CompoundTag tag)) return JsonNull.INSTANCE;
+		// shortcut: Litematica's NBT converter keeps only the lines of the first line's NBT type (plain or styled), moved up;
+		// padding back to 4 keeps the side readable. Drop it once malilib keeps mixed lists.
+		for (String list : List.of("messages", "filtered_messages"))
+			if (tag.get(list) instanceof ListTag lines && lines.size() < 4) {
+				ListTag padded = lines.copy();
+				// addTag, not add: before 1.21.5 a list of one tag type refuses a string, and the codec then skips the side.
+				for (int k = lines.size(); k < 4; k++) if (!padded.addTag(k, StringTag.valueOf(""))) break;
+				tag = tag.copy();
+				tag.put(list, padded);
+			}
 		//? if >=26.3 {
-		SignText text = SignText.CODEC.parse(ops, entity.get("front_text")).result().orElse(null);
+		SignText text = SignText.CODEC.parse(ops, tag).result().orElse(null);
 		//?} else
-		//SignText text = SignText.DIRECT_CODEC.parse(ops, entity.get("front_text")).result().orElse(null);
-		if (text == null) return null;
+		//SignText text = SignText.DIRECT_CODEC.parse(ops, tag).result().orElse(null);
+		if (text == null) return JsonNull.INSTANCE;
 		int color = text.getColor().getTextColor();
 		boolean glow = text.hasGlowingText();
 		int dark = glow && text.getColor() == DyeColor.BLACK ? 0xF0EBCC
@@ -355,13 +379,34 @@ final class Lit {
 		boolean blank = true, filtered = Minecraft.getInstance().isTextFilteringEnabled(); // the text the game shows this player
 		for (int i = 0; i < 4; i++) {
 			//? if >=26.3 {
-			String line = text.getMessages(filtered).get(i).getString();
+			Component message = text.getMessages(filtered).get(i);
 			//?} else
-			//String line = text.getMessages(filtered)[i].getString();
-			blank &= line.isBlank();
+			//Component message = text.getMessages(filtered)[i];
+			JsonArray line = new JsonArray();
+			StringBuilder run = new StringBuilder();
+			Style[] at = {null};
+			// Letter by letter as the game draws them, which also applies old "§" codes inside the text.
+			message.getVisualOrderText().accept((index, style, cp) -> {
+				if (at[0] != null && !style.equals(at[0])) segment(line, run, at[0]);
+				at[0] = style;
+				run.appendCodePoint(style.isObfuscated() && cp != ' ' ? '?' : cp);
+				return true;
+			});
+			if (at[0] != null) segment(line, run, at[0]);
+			blank &= message.getString().isBlank();
 			out.add(line);
 		}
-		return blank ? null : out;
+		return blank ? JsonNull.INSTANCE : out;
+	}
+
+	/** Adds the run of letters as [text, color or -1, style bits] and empties it. */
+	private static void segment(JsonArray line, StringBuilder run, Style style) {
+		JsonArray seg = new JsonArray();
+		seg.add(run.toString());
+		seg.add(style.getColor() == null ? -1 : style.getColor().getValue());
+		seg.add((style.isBold() ? 1 : 0) | (style.isItalic() ? 2 : 0) | (style.isUnderlined() ? 4 : 0) | (style.isStrikethrough() ? 8 : 0) | (style.isObfuscated() ? 16 : 0));
+		line.add(seg);
+		run.setLength(0);
 	}
 
 	/** Shared schematics loaded into Litematica live here as <shared id>.litematic, so they survive a restart like any other. */
