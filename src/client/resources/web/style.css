@@ -1284,6 +1284,23 @@ a.ready.portal:focus-visible {
   gap: 1px;
   margin: 0 -6px 10px;
 }
+.mat-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+}
+.mat-tick,
+.mat-hide input {
+  margin: 0 0 0 6px;
+  accent-color: var(--accent);
+}
+.mat-hide {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .mat {
   display: grid;
   grid-template-columns: 20px 1fr auto;
@@ -1314,6 +1331,7 @@ a.ready.portal:focus-visible {
 }
 .mat .m-sub {
   display: block;
+  white-space: normal;
   color: var(--faint);
   font-size: 11px;
 }
