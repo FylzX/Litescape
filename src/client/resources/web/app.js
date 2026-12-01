@@ -263,12 +263,6 @@ const materials = [
   ),
 ];
 
-// Sign text (signs.js), drawn on the signs' faces just in front of their boards.
-const signMaterial = withHighlight(
-  new THREE.MeshBasicMaterial({ alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -1 }),
-);
-let signTex = null;
-
 function cssVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
@@ -355,8 +349,17 @@ function loadImage(id) {
   return texCache.get(id);
 }
 
+/** The per-block quads block entities add: layers (banner patterns, sherds) and sign text, by block index. */
+function blockEntityQuads(data) {
+  const out = layerQuads(data);
+  const tex = data.tex.findIndex((t) => t.id === 'litescape:signs');
+  // A sign has no layers and a banner or pot no text, so the two never share a block.
+  if (data.signSlots && tex >= 0) for (const [i, q] of signQuads(data, data.signSlots, tex)) out.set(i, q);
+  return out;
+}
+
 async function buildAtlas(tex) {
-  const imgs = await Promise.all(tex.map((t) => loadImage(t.id)));
+  const imgs = await Promise.all(tex.map((t) => t.img ?? loadImage(t.id))); // img: one painted here (signs.js)
   const at = shelves(tex);
   const c = document.createElement('canvas');
   c.width = at.width;
@@ -475,18 +478,7 @@ worker.onmessage = (e) => {
   }
   SH.meshReady = e.data.iris;
   if (e.data.iris) iris.setMesh(e.data.groups);
-  else {
-    const q = S.data?.signSlots && signQuads(S.data, S.data.signSlots, e.data.vis);
-    if (q) {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(q.pos, 3));
-      geo.setAttribute('uv', new THREE.BufferAttribute(q.uv, 2));
-      geo.setAttribute('pid', new THREE.BufferAttribute(q.pid, 1));
-      geo.setIndex(new THREE.BufferAttribute(q.idx, 1));
-      const m = new THREE.Mesh(geo, signMaterial);
-      root.add(m);
-      meshes.push(m);
-    }
+  else
     e.data.groups.forEach((g, i) => {
       if (!g.idx.length) return;
       const geo = new THREE.BufferGeometry();
@@ -500,7 +492,6 @@ worker.onmessage = (e) => {
       root.add(m);
       meshes.push(m);
     });
-  }
   needsRender = true;
   syncShaderView();
   if (S.pendingFit) {
@@ -688,11 +679,18 @@ async function open(desc, { force = false, replace = false } = {}) {
     // is left out, so its layer is skipped rather than drawn as the missing-texture pattern.
     for (const [id, img] of await Promise.all(layerTextures(data).map(async (id) => [id, await loadImage(id)])))
       if (img) data.tex.push({ id, w: img.width, h: img.height });
+    // Sign text is painted into a canvas that goes into the atlas like a texture (signs.js).
+    data.blocks16 = new Uint16Array(b64(data.blocks).buffer);
+    // The text gets the room the GPU's largest texture has left once the blocks' textures are packed beside it.
+    const room = renderer.capabilities.maxTextureSize - shelves([...data.tex, { w: 2048, h: 0 }]).height;
+    const signs = signAtlas(data, data.signs ? await loadImage('minecraft:font/ascii') : null, Math.min(2048, room));
+    if (signs)
+      data.tex.push({ id: 'litescape:signs', w: signs.canvas.width, h: signs.canvas.height, img: signs.canvas });
+    data.signSlots = signs?.slots;
     const atlas = await buildAtlas(data.tex);
-    const font = data.signs ? await loadImage('minecraft:font/ascii') : null;
     if (S.loadingKey !== token) return;
     setLoadingText(t('Building mesh…'));
-    prepare(data, atlas, changedView || !S.data || String(S.data.size) !== String(data.size), font);
+    prepare(data, atlas, changedView || !S.data || String(S.data.size) !== String(data.size));
     if (desc.type !== 'selection' && desc.type !== 'file') pollStatus(true);
   } catch (err) {
     if (S.loadingKey !== token) return;
@@ -700,18 +698,7 @@ async function open(desc, { force = false, replace = false } = {}) {
   }
 }
 
-function prepare(data, atlas, refit, font) {
-  data.blocks16 = new Uint16Array(b64(data.blocks).buffer);
-  signTex?.dispose();
-  const signs = signAtlas(data, font);
-  data.signSlots = signs?.slots;
-  signTex = signs && new THREE.CanvasTexture(signs.canvas);
-  if (signTex) {
-    signTex.magFilter = THREE.NearestFilter;
-    signTex.colorSpace = THREE.SRGBColorSpace;
-  }
-  signMaterial.map = signTex;
-  signMaterial.needsUpdate = true;
+function prepare(data, atlas, refit) {
   const mids = new Map(),
     tmids = new Map();
   data.mats = []; // material groups by block id
@@ -787,7 +774,7 @@ function prepare(data, atlas, refit, font) {
     pal,
     rects: atlas.rects,
     spawnRule: data.spawnRule,
-    extra: layerQuads(data),
+    extra: blockEntityQuads(data),
   });
   sendEnt();
   buildHelpers(data);

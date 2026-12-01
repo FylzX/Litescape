@@ -1,9 +1,8 @@
-// Sign text: both sides of every sign painted once into one canvas, and one mesh of quads on the visible signs, so a
-// build with hundreds of signs costs one draw call. Letters come from the game's font sheet, the rest from the browser.
+// Sign text: both sides of every sign painted once into one canvas, which goes into the block atlas, and quads the mesher
+// draws with each sign. Letters come from the game's font sheet, the rest from the browser.
 
-const PX = 2; // canvas pixels per font pixel
+const PX = 1; // canvas pixels per font pixel: the game's own, so text far away looks as it does in game
 const WIDTH = 2048;
-const MAX_HEIGHT = 4096;
 
 /** Advance in font pixels of each character the sheet has (32 to 126), measured from its pixels as the game does. */
 function advances(sheet) {
@@ -32,7 +31,7 @@ const BOLD = 1,
   OBFUSCATED = 16;
 
 /**
- * The font sheet in one color, at the size glyphs are drawn (16 canvas pixels a glyph, whatever the pack's resolution),
+ * The font sheet in one color, at the size glyphs are drawn (8 canvas pixels a glyph, whatever the pack's resolution),
  * kept for the 32 colors used last: gradient text can have a color per letter.
  */
 function tinter(sheet) {
@@ -96,19 +95,22 @@ function paintLine(g, line, n, base, x0, y0, adv, tinted, only) {
     }
     g.fillStyle = hex(color);
     if (style & UNDERLINE) g.fillRect((x - 1) * PX, (y0 + 8) * PX, (w + 1) * PX, PX);
-    if (style & STRIKE) g.fillRect((x - 1) * PX, (y0 + 3.5) * PX, (w + 1) * PX, PX);
+    // The game's bar is at 3.5 to 4.5, which a 1-pixel canvas can only draw from 4 (a scaled one exactly).
+    const strike = Math.round((y0 + 3.5) * g.getTransform().a) / g.getTransform().a;
+    if (style & STRIKE) g.fillRect((x - 1) * PX, strike * PX, (w + 1) * PX, PX);
     x += w;
   }
 }
 
 /** One side, [color, outline or -1, 4 lines], on a w × 4·line font-pixel canvas the way SignRenderer lays it out. */
-function paintSide(side, w, line, adv, tinted) {
+function paintSide(side, w, line, adv, tinted, scale) {
   const [color, outline, ...lines] = side;
   const out = document.createElement('canvas');
-  out.width = w * PX;
-  out.height = 4 * line * PX;
+  out.width = w * PX * scale;
+  out.height = 4 * line * PX * scale;
   const g = out.getContext('2d');
   g.imageSmoothingEnabled = false;
+  g.scale(scale, scale);
   if (outline >= 0)
     for (const [dx, dy] of [-1, 0, 1].flatMap((a) => [-1, 0, 1].map((b) => [a, b])))
       if (dx || dy)
@@ -123,9 +125,9 @@ function paintSide(side, w, line, adv, tinted) {
 
 /**
  * The view's sign text on one canvas. Returns { canvas, slots } where slots maps a block index to its front's and back's
- * [u0, v0, u1, v1] (v from the canvas top) or null each, or null when the view has no signs with text.
+ * [u0, v0, u1, v1 (v from the canvas top), glows] or null each, or null when the view has no signs with text.
  */
-export function signAtlas(data, sheet) {
+export function signAtlas(data, sheet, maxHeight) {
   if (!data.signs) return null;
   const adv = sheet ? advances(sheet) : null;
   const tinted = tinter(sheet);
@@ -144,68 +146,66 @@ export function signAtlas(data, sheet) {
     });
   }
   if (!wanted.length) return null;
-  const canvas = document.createElement('canvas');
+  // The browser's font is drawn for what the sheet lacks (accents, CJK); its strokes need twice the pixels, as the game
+  // draws those from a 16-pixel font.
+  const scaleOf = (side) =>
+    side.slice(2).some((l) => l.some(([t]) => [...t].some((c) => !adv?.has(c.codePointAt(0))))) ? 2 : 1;
   const pages = [];
   let x = 0,
     y = 0,
     row = 0;
   for (const [, , key, side, w, line] of wanted) {
     if (painted.has(key)) continue;
-    const pw = w * PX,
-      ph = 4 * line * PX;
+    const scale = scaleOf(side);
+    const pw = w * PX * scale,
+      ph = 4 * line * PX * scale;
     if (x + pw > WIDTH) [x, y, row] = [0, y + row, 0];
-    // shortcut: text past a 2048×4096 canvas (about 550 different sides) isn't drawn; page it if builds need more.
-    if (y + ph > MAX_HEIGHT) break;
+    // shortcut: text past maxHeight (what the atlas has room for; 2048 holds ~1,100 sides) isn't drawn; page it if needed.
+    if (y + ph > maxHeight) break;
     painted.set(key, [x, y, pw, ph]);
-    pages.push([x, y, paintSide(side, w, line, adv, tinted)]);
+    pages.push([x, y, paintSide(side, w, line, adv, tinted, scale)]);
     x += pw;
     row = Math.max(row, ph);
   }
-  canvas.width = WIDTH;
+  if (!pages.length) return null; // no room at all
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(...pages.map(([px, , c]) => px + c.width));
   canvas.height = y + row;
   const g = canvas.getContext('2d');
   for (const [px, py, c] of pages) g.drawImage(c, px, py);
   const slots = new Map();
-  for (const [i, k, key] of wanted) {
+  for (const [i, k, key, side] of wanted) {
     const r = painted.get(key);
     if (!r) continue;
     if (!slots.has(i)) slots.set(i, [null, null]);
-    slots.get(i)[k] = [r[0] / WIDTH, r[1] / canvas.height, (r[0] + r[2]) / WIDTH, (r[1] + r[3]) / canvas.height];
+    const glow = side[1] >= 0; // it has an outline
+    const W = canvas.width,
+      H = canvas.height;
+    slots.get(i)[k] = [r[0] / W, r[1] / H, (r[0] + r[2]) / W, (r[1] + r[3]) / H, glow];
   }
   return { canvas, slots };
 }
 
-/** Quads for the signs that are shown (vis 1), as { pos, uv, pid, idx } arrays for one mesh; null when none are. */
-export function signQuads(data, slots, vis) {
-  const [sx, , sz] = data.size;
-  const pos = [],
-    uv = [],
-    pid = [],
-    idx = [];
+/**
+ * The signs' text as quads in the palette's format (texture index `tex`, the canvas signAtlas made), by block index,
+ * for the mesher to draw with the block: one atlas and draw for blocks and text, in the plain and the shader-pack view.
+ */
+export function signQuads(data, slots, tex) {
+  const out = new Map();
   for (const [i, sides] of slots) {
-    if (vis[i] !== 1) continue;
-    const e = data.palette[data.blocks16[i]],
-      c = e.sign;
-    const x = i % sx,
-      z = Math.floor(i / sx) % sz,
-      y = Math.floor(i / (sx * sz));
+    const c = data.palette[data.blocks16[i]].sign;
+    const q = [];
     sides.forEach((r, side) => {
       if (!r) return;
-      const [u0, v0, u1, v1] = r;
-      const n = pos.length / 3;
+      const [u0, v0, u1, v1, glow] = r;
+      // Cutout, never culled (-2 also glows: GLOW in mesher.js, a classic worker that can't import it), shaded as up.
+      // Corners run top left, bottom left, bottom right, top right, as the slot's (v from the canvas top, like the atlas).
+      q.push(tex, glow ? -2 : -1, -1, 1, 1);
+      const uv = [u0, v0, u0, v1, u1, v1, u1, v0];
       for (let k = 0; k < 4; k++)
-        pos.push(x + c[side * 12 + k * 3], y + c[side * 12 + k * 3 + 1], z + c[side * 12 + k * 3 + 2]);
-      // Corners run top left, bottom left, bottom right, top right; uv's v counts up from the canvas bottom.
-      uv.push(u0, 1 - v0, u0, 1 - v1, u1, 1 - v1, u1, 1 - v0);
-      pid.push(e.mid, e.mid, e.mid, e.mid); // its material, so highlighting another one dims the text with its sign
-      idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+        q.push(...c.slice(side * 12 + k * 3, side * 12 + k * 3 + 3), uv[k * 2], uv[k * 2 + 1]);
     });
+    if (q.length) out.set(i, Float32Array.from(q));
   }
-  if (!idx.length) return null;
-  return {
-    pos: new Float32Array(pos),
-    uv: new Float32Array(uv),
-    pid: new Float32Array(pid),
-    idx: new Uint32Array(idx),
-  };
+  return out;
 }
