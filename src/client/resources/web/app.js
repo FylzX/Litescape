@@ -159,6 +159,7 @@ const S = {
   farmDim: 'minecraft:overworld',
   farmAgree: false,
   farmError: '', // why the last Run didn't start
+  preset: 'top', // the side Blueprint looked from last
 };
 
 const canvas = $('gl');
@@ -166,7 +167,14 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 5000);
+const persp = new THREE.PerspectiveCamera(45, 1, 0.1, 5000);
+// Blueprint's camera. Its near plane lies behind it, so orbiting it into the build never cuts blocks away.
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -5000, 5000);
+let camera = persp;
+let orthoH = 1; // half the height Blueprint shows at zoom 1, in blocks
+const TAN = Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
+const PRESETS = { top: [0, 1, 1e-5], front: [0, 0, 1], back: [0, 0, -1], left: [-1, 0, 0], right: [1, 0, 0] };
+const SIDES = { top: 'Top', front: 'Front', back: 'Back', left: 'Left', right: 'Right' }; // translated where shown
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.dampingFactor = 0.12;
@@ -279,17 +287,22 @@ function resize() {
 }
 /** Centres the view in the part of the stage left of the card, so the build doesn't hide behind it. */
 function frameCamera(w, h, cut) {
-  if (cut) camera.setViewOffset(w + cut, h, cut, 0, w, h);
+  // Blueprint's frustum is the canvas's width so OrbitControls pans it at pointer speed. The shift for the card is a
+  // view offset, which three scales with zoom, so the orbit centre stays mid-view however far it zooms.
+  Object.assign(ortho, { left: (-orthoH * w) / h, right: (orthoH * w) / h, top: orthoH, bottom: -orthoH });
+  ortho.setViewOffset(w, h, cut / 2, 0, w, h);
+  if (cut) persp.setViewOffset(w + cut, h, cut, 0, w, h);
   else {
-    camera.clearViewOffset();
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    persp.clearViewOffset();
+    persp.aspect = w / h;
+    persp.updateProjectionMatrix();
   }
 }
 new ResizeObserver(resize).observe($('stage'));
 new ResizeObserver(resize).observe($('inspector'));
 controls.addEventListener('change', () => {
   needsRender = true;
+  if (camera === ortho) syncPreset();
 });
 function frame(now) {
   requestAnimationFrame(frame);
@@ -829,15 +842,29 @@ function fit() {
   }
   const center = new THREE.Vector3((lo[0] + hi[0] + 1) / 2, (lo[1] + hi[1] + 1) / 2, (lo[2] + hi[2] + 1) / 2);
   const radius = Math.max(2.5, Math.hypot(hi[0] - lo[0] + 1, hi[1] - lo[1] + 1, hi[2] - lo[2] + 1) / 2);
-  const vfov = THREE.MathUtils.degToRad(camera.fov);
+  const vfov = THREE.MathUtils.degToRad(persp.fov);
   const aspect = (canvas.clientWidth - inset) / canvas.clientHeight;
   const fov = Math.min(vfov, 2 * Math.atan(Math.tan(vfov / 2) * aspect)); // portrait screens are width-bound
   const dist = (radius / Math.sin(fov / 2)) * 0.95;
-  const dir = new THREE.Vector3(1, 0.75, 1.25).normalize();
+  const dir =
+    camera === ortho
+      ? camera.position.clone().sub(controls.target).normalize() // Blueprint keeps its preset or the angle it was turned to
+      : new THREE.Vector3(1, 0.75, 1.25).normalize();
   controls.target.copy(center);
   camera.position.copy(center).addScaledVector(dir, dist);
-  camera.near = Math.max(0.05, dist / 500);
-  camera.far = dist * 20;
+  persp.near = Math.max(0.05, dist / 500);
+  ortho.near = -dist * 20;
+  persp.far = ortho.far = dist * 20;
+  if (camera === ortho) {
+    camera.lookAt(center);
+    camera.updateMatrixWorld();
+    const e = camera.matrixWorld.elements; // columns 0 and 1: the screen's right and up in the world
+    const half = [0, 1, 2].map((k) => (hi[k] - lo[k] + 1) / 2);
+    const ext = (col) => half.reduce((s, h, k) => s + Math.abs(e[col * 4 + k]) * h, 0);
+    orthoH = Math.max(ext(1), ext(0) / aspect) * 1.15;
+    camera.zoom = 1;
+    resize();
+  }
   camera.updateProjectionMatrix();
   controls.update();
   needsRender = true;
@@ -856,6 +883,10 @@ function focusBlock() {
   const dist = Math.min(off.length(), 14); // close enough to see a whole portal frame
   controls.target.copy(c);
   camera.position.copy(c).addScaledVector(off.normalize(), dist);
+  if (camera === ortho) {
+    ortho.zoom = Math.max(ortho.zoom, orthoH / (14 * TAN)); // Blueprint's distance doesn't change the size
+    ortho.updateProjectionMatrix();
+  }
   controls.update();
   needsRender = true;
 }
@@ -3339,6 +3370,49 @@ function setStep(n) {
   remesh();
 }
 
+/** Blueprint (an orthographic camera) framed from `preset`'s side, or for null the perspective camera at its angle and size. */
+function setBlueprint(preset, keep = true) {
+  const was = camera;
+  const off = camera.position.clone().sub(controls.target);
+  camera = preset ? ortho : persp;
+  if (camera !== was) {
+    if (!preset) off.setLength(orthoH / ortho.zoom / TAN);
+    camera.position.copy(controls.target).add(off);
+    camera.quaternion.copy(was.quaternion);
+    controls.object = camera;
+    if (SH.settings.enabled) remesh(); // shaders are off in Blueprint, and the plain view needs its own meshes
+  }
+  if (preset) {
+    S.preset = preset;
+    camera.position.copy(controls.target).add(new THREE.Vector3(...PRESETS[preset]));
+    fit();
+  }
+  if (keep) keepLayout('litweb.camera', preset || ''); // a reload restores this window's choice without making it the default
+  resize();
+  controls.update();
+  syncShaderView();
+  syncPreset();
+}
+
+/** Marks the preset Blueprint looks from, if it wasn't turned away from it. */
+function syncPreset() {
+  const on = camera === ortho;
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  for (const b of $('cam-mode').children) b.setAttribute('aria-checked', String(!!b.dataset.cam === on));
+  $('cam-preset').hidden = !on;
+  for (const b of $('cam-preset').children)
+    b.setAttribute('aria-checked', String(on && dir.dot(new THREE.Vector3(...PRESETS[b.dataset.preset])) > 0.9999));
+}
+
+$('cam-mode').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-cam]');
+  if (b) setBlueprint(b.dataset.cam && S.preset);
+});
+$('cam-preset').addEventListener('click', (e) => {
+  const p = e.target.closest('[data-preset]')?.dataset.preset;
+  if (p) setBlueprint(p);
+});
+
 $('layer-mode').addEventListener('click', (e) => {
   const m = e.target.closest('[data-mode]')?.dataset.mode;
   if (m) setLayer(m);
@@ -3827,7 +3901,7 @@ function copyScreenshot() {
 
 // Each window or tab keeps its own panels in sessionStorage, which outlives reloads and Minecraft restarting but not
 // the window. localStorage keeps the last choice made anywhere, for windows opened after it.
-const LAYOUT = ['litweb.sidebar', 'litweb.inspector', 'litweb.tab'];
+const LAYOUT = ['litweb.sidebar', 'litweb.inspector', 'litweb.tab', 'litweb.camera'];
 function keepLayout(key, value) {
   try {
     sessionStorage.setItem(key, value);
@@ -3892,9 +3966,7 @@ async function record(kind) {
       renderer.setPixelRatio(1);
       renderer.setSize(WIDTH, HEIGHT, false);
     }
-    camera.clearViewOffset(); // the video is centred on the whole frame, like a screenshot
-    camera.aspect = WIDTH / HEIGHT;
-    camera.updateProjectionMatrix();
+    frameCamera(WIDTH, HEIGHT, 0); // the video is centred on the whole frame, like a screenshot
     video = recordCanvas(shaded ? $('gl-iris') : canvas, VIDEO);
     const off = was.pos.clone().sub(was.at).toArray();
     const t0 = performance.now();
@@ -4138,7 +4210,7 @@ canvas.addEventListener(
   (e) => {
     const hit = voxelAt(e);
     controls.zoomToCursor = !!hit;
-    if (!hit) return;
+    if (!hit || camera === ortho) return; // Blueprint's zoom doesn't move the camera, so it can't pass through anything
     const fwd = camera.getWorldDirection(new THREE.Vector3());
     const depth = new THREE.Vector3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5).sub(camera.position).dot(fwd);
     controls.target.copy(camera.position).addScaledVector(fwd, Math.max(depth, 0.05));
@@ -4162,7 +4234,7 @@ function voxelAt(e) {
   const { origin: o, direction: d } = ray.ray;
   const [sx, sy, sz] = S.data.size;
   // Clip the ray to the volume box, then step voxel by voxel.
-  let t0 = 0,
+  let t0 = camera === ortho ? -Infinity : 0, // Blueprint draws what's behind its camera too
     t1 = Infinity;
   const lo = [0, 0, 0],
     hi = [sx, sy, sz],
@@ -4310,7 +4382,7 @@ if (iris)
     renderInspector();
   };
 
-const shaderWanted = () => !!iris && SH.settings.enabled && SH.live;
+const shaderWanted = () => !!iris && SH.settings.enabled && SH.live && camera === persp;
 function shaderOn() {
   return shaderWanted() && SH.meshReady && !!S.data && !iris.lost && $('overlay').hidden;
 }
@@ -4359,9 +4431,11 @@ function syncShaderView() {
   canvas.style.opacity = on ? '0' : ''; // keeps orbiting and picking; hides the stale frame beside the card
   if (!on) needsRender = true;
   const pill = $('shader-pill');
-  const showPill = !!S.data && SH.settings.enabled && SH.status === 'compiling';
+  const flat = !!S.data && SH.settings.enabled && camera === ortho && !!iris;
+  const showPill = (!!S.data && SH.settings.enabled && SH.status === 'compiling') || flat;
   pill.hidden = !showPill;
-  if (showPill)
+  if (flat) pill.textContent = t('Blueprint shows the build without shaders.');
+  else if (showPill)
     pill.innerHTML = `<span class="spinner xs"></span>${t('Compiling {name} for the browser…', { name: esc(packName(SH.settings.pack)) })}`;
   renderTop();
 }
@@ -4985,6 +5059,19 @@ const COMMANDS = () => {
     has && VIDEO && { title: t('Record video: turntable'), icon: ICON.video, run: () => record('turntable') },
     has && VIDEO && { title: t('Record video: build timelapse'), icon: ICON.video, run: () => record('timelapse') },
     has && !EXPORT && { title: t('Export as web page'), icon: ICON.page, run: openExport },
+    has && {
+      title: t(camera === ortho ? 'Perspective view' : 'Blueprint view'),
+      key: 'B',
+      icon: ICON.layers,
+      run: () => setBlueprint(camera === persp && S.preset),
+    },
+    ...(has
+      ? Object.keys(PRESETS).map((p) => ({
+          title: t('Blueprint: {side}', { side: t(SIDES[p]) }),
+          icon: ICON.layers,
+          run: () => setBlueprint(p),
+        }))
+      : []),
     has && { title: t('Layers: show all'), key: 'L', icon: ICON.layers, run: () => setLayer('all') },
     has && { title: t('Layers: up to current layer'), icon: ICON.layers, run: () => setLayer('below') },
     has && { title: t('Layers: single layer'), icon: ICON.layers, run: () => setLayer('single') },
@@ -5256,6 +5343,7 @@ const KEYS = [
       [t('Save screenshot'), 'S'],
       ...(canCopyImage ? [[t('Copy screenshot'), SHIFT, 'S']] : []),
       [t('Shaders on or off'), 'V'],
+      [t('Perspective or blueprint view'), 'B'],
       [t('Missing-block ghosts'), 'G'],
     ],
   ],
@@ -5522,6 +5610,7 @@ document.addEventListener('keydown', (e) => {
     r: () => open(S.desc, { force: true }),
     s: e.shiftKey ? copyScreenshot : screenshot,
     i: () => toggle('inspector'),
+    b: () => setBlueprint(camera === persp && S.preset),
     l: () => setLayer({ all: 'below', below: 'single', single: 'order', order: 'all' }[S.layerMode]),
     g: () => S.status && toggleGhosts(),
     v: () => !EXPORT && setShaderEnabled(!SH.settings.enabled),
@@ -5641,6 +5730,8 @@ try {
   const q = new URLSearchParams(location.search);
   S.server = q.has('server') ? q.get('server') || null : localStorage.getItem('litweb.server');
   S.hidden = new Set(JSON.parse(localStorage.getItem('litweb.hidden') || '[]'));
+  const cam = sessionStorage.getItem('litweb.camera');
+  if (PRESETS[cam]) setBlueprint(cam, false);
 } catch {}
 history.replaceState(null, '', pageUrl() + location.hash);
 window.litescape?.setTheme?.(document.documentElement.dataset.theme || '');
