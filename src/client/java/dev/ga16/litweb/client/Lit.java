@@ -177,14 +177,15 @@ final class Lit {
 		return v;
 	}
 
-	/** "contents", "entities", "icons": the sprite of each item id the entities name, and "signs" (see sign()) if any. */
+	/** "contents", "entities", "icons": the sprite of each item id the entities name; "signs" and "layers" if any. */
 	private static JsonObject extras(SchematicPlacement sp, HolderLookup.Provider registries) {
 		JsonObject out = new JsonObject();
-		JsonObject icons = new JsonObject(), signs = new JsonObject();
-		out.add("contents", contents(sp, registries, signs));
+		JsonObject icons = new JsonObject(), signs = new JsonObject(), layers = new JsonObject();
+		out.add("contents", contents(sp, registries, signs, layers));
 		out.add("entities", entities(sp, registries, icons));
 		out.add("icons", icons);
 		if (!signs.isEmpty()) out.add("signs", signs);
+		if (!layers.isEmpty()) out.add("layers", layers);
 		return out;
 	}
 
@@ -303,7 +304,7 @@ final class Lit {
 	}
 
 	/** Container contents by world position "x,y,z": [[slot, count, item name, icon sprite], ...] in slot order. */
-	private static JsonObject contents(SchematicPlacement sp, HolderLookup.Provider registries, JsonObject signs) {
+	private static JsonObject contents(SchematicPlacement sp, HolderLookup.Provider registries, JsonObject signs, JsonObject layers) {
 		JsonObject out = new JsonObject();
 		var ops = registries.createSerializationContext(NbtOps.INSTANCE);
 		BlockPos.MutableBlockPos rel = new BlockPos.MutableBlockPos();
@@ -329,15 +330,56 @@ final class Lit {
 					item.add(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
 					items.add(item);
 				}
-				JsonArray sign = sign(entity, ops);
-				if (items.isEmpty() && sign == null) continue;
+				JsonArray sign = sign(entity, ops), layer = layers(entity);
+				if (items.isEmpty() && sign == null && layer == null) continue;
 				BlockPos pos = r.world(sp, rel, e.getKey().getX(), e.getKey().getY(), e.getKey().getZ());
 				String at = pos.getX() + "," + pos.getY() + "," + pos.getZ();
 				if (!items.isEmpty()) out.add(at, items);
 				if (sign != null) signs.add(at, sign);
+				if (layer != null) layers.add(at, layer);
 			}
 		}
 		return out;
+	}
+
+	/**
+	 * What a block entity draws over parts of its block's model (Special's parts): a banner's patterns over its cloth,
+	 * a pot's sherds on its sides, as [[part, texture id, tint or -1], ...] in the game's order; null for others.
+	 */
+	private static @Nullable JsonArray layers(CompoundTag entity) {
+		JsonArray out = new JsonArray();
+		for (Tag t : compounds(entity, "patterns")) {
+			if (!(t instanceof CompoundTag c) || out.size() == 16) continue; // 16 patterns at most, like the game
+			Identifier id = Identifier.tryParse(stringOf(c, "pattern"));
+			if (id == null) continue;
+			int tint = DyeColor.byName(stringOf(c, "color"), DyeColor.WHITE).getTextureDiffuseColor() & 0xFFFFFF;
+			out.add(layer(0, id.withPrefix("entity/banner/"), tint)); // vanilla patterns' textures are named after them
+		}
+		// A list of item ids before 26.3, then a map of side to item; either way back, left, right, front.
+		String[] order = {"back", "left", "right", "front"};
+		for (int side = 0; side < 4; side++) {
+			Tag t = entity.get("sherds") instanceof ListTag list ? (side < list.size() ? list.get(side) : null)
+				: entity.get("sherds") instanceof CompoundTag map ? map.get(order[side]) : null;
+			String item = t instanceof CompoundTag c ? stringOf(c, "id") : t == null ? "" : text(t);
+			Identifier id = Identifier.tryParse(item.replace("_pottery_sherd", "_pottery_pattern"));
+			if (id != null && id.getPath().endsWith("_pottery_pattern")) out.add(layer(side, id.withPrefix("entity/decorated_pot/"), -1));
+		}
+		return out.isEmpty() ? null : out;
+	}
+
+	private static String text(Tag t) {
+		//? if >=1.21.5 {
+		return t.asString().orElse("");
+		//?} else
+		//return t.getAsString();
+	}
+
+	private static JsonArray layer(int part, Identifier texture, int tint) {
+		JsonArray a = new JsonArray();
+		a.add(part);
+		a.add(texture.toString());
+		a.add(tint);
+		return a;
 	}
 
 	/** A sign's text as [front, back] (see side()), or null when both sides are blank. */

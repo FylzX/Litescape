@@ -45,8 +45,11 @@ import org.jspecify.annotations.Nullable;
  * placed in the block, as quads with UVs across the whole entity texture. Must run on the client thread.
  */
 final class Special {
-	/** Four vertices of x, y, z, u, v, the face index (Direction order) its shading follows, and its tint or -1. */
-	record Quad(Identifier texture, float[] v, int face, int tint) {}
+	/**
+	 * Four vertices of x, y, z, u, v, the face index (Direction order) its shading follows, its tint or -1, and the part
+	 * it belongs to or -1, which block-entity layers (Lit's "layers") draw over: a banner's cloth, a pot's sides.
+	 */
+	record Quad(Identifier texture, float[] v, int face, int tint, int part) {}
 
 	private Special() {}
 
@@ -152,7 +155,7 @@ final class Special {
 		List<Quad> cloth = new ArrayList<>();
 		draw(flag, Identifier.withDefaultNamespace("entity/banner/base"), pose, cloth);
 		int tint = banner.getColor().getTextureDiffuseColor() & 0xFFFFFF;
-		for (Quad q : cloth) out.add(new Quad(q.texture(), q.v(), q.face(), tint));
+		for (Quad q : cloth) out.add(new Quad(q.texture(), q.v(), q.face(), tint, 0));
 	}
 
 	/** A closed shulker box, posed as ShulkerBoxRenderer poses it for its facing. */
@@ -253,7 +256,13 @@ final class Special {
 		PoseStack pose = new PoseStack();
 		pose.mulPose(new Matrix4f().rotationAround(Axis.YP.rotationDegrees(180F - state.getValue(BlockStateProperties.HORIZONTAL_FACING).toYRot()), 0.5F, 0F, 0.5F));
 		model(ModelLayers.DECORATED_POT_BASE, "entity/decorated_pot/decorated_pot_base", pose, out);
-		model(ModelLayers.DECORATED_POT_SIDES, "entity/decorated_pot/decorated_pot_side", pose, out);
+		ModelPart sides = Minecraft.getInstance().getEntityModels().bakeLayer(ModelLayers.DECORATED_POT_SIDES);
+		String[] order = {"back", "left", "right", "front"}; // parts 0 to 3, in the order a pot's "sherds" lists them
+		for (int k = 0; k < 4; k++) {
+			List<Quad> side = new ArrayList<>();
+			draw(sides.getChild(order[k]), Identifier.withDefaultNamespace("entity/decorated_pot/decorated_pot_side"), pose, side);
+			for (Quad q : side) out.add(new Quad(q.texture(), q.v(), q.face(), -1, k));
+		}
 	}
 
 	private static void model(ModelLayerLocation layer, String texture, PoseStack pose, List<Quad> out) {
@@ -295,7 +304,7 @@ final class Special {
 		model.render(pose, c, 0, 0);
 		for (int q = 0; q + 20 <= c.n; q += 20) {
 			float[] v = Arrays.copyOfRange(c.v, q, q + 20);
-			out.add(new Quad(texture, v, face(v), -1));
+			out.add(new Quad(texture, v, face(v), -1, -1));
 		}
 	}
 
