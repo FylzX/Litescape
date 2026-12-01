@@ -178,11 +178,26 @@ public class EndToEndTest implements FabricClientGameTest {
 					check(x > 0.06F && x < 0.94F && z > -0.01F && z < 0.94F && y > -0.01F && y < 0.94F, "ender chest vertex inside its block: " + q);
 				}
 				check(minZ < 0.01F, "ender chest lock on its north side: " + minZ);
+				// Shading and material icons go by each quad's face: the one whose lowest corner is highest, the lid's top, faces up.
+				JsonArray top = null;
+				float topY = -1;
+				for (JsonElement q : chest) {
+					float low = 1;
+					for (int k = 0; k < 4; k++) low = Math.min(low, q.getAsJsonArray().get(6 + k * 5).getAsFloat());
+					if (low > topY) {
+						topY = low;
+						top = q.getAsJsonArray();
+					}
+				}
+				check(top != null && top.get(4).getAsInt() == 1, "ender chest lid faces up: " + top);
 				String leftTex = "";
 				for (JsonElement e : sel.getAsJsonArray("palette"))
 					if (e.isJsonObject() && e.getAsJsonObject().get("n").getAsString().equals("minecraft:chest") && e.getAsJsonObject().get("p").getAsString().contains("type=left"))
 						leftTex = sel.getAsJsonArray("tex").get(e.getAsJsonObject().getAsJsonArray("q").get(0).getAsJsonArray().get(0).getAsInt()).getAsJsonObject().get("id").getAsString();
 				check(leftTex.equals("minecraft:entity/chest/normal_left"), "left half of a double chest: " + leftTex);
+				// Beds and signs have block models from 26.2 and model layers before; either way they're more than one box.
+				for (String b : List.of("minecraft:red_bed", "minecraft:oak_sign", "minecraft:oak_hanging_sign"))
+					check(block(sel, b).getAsJsonArray("q").size() > 6, b + " is more than a box: " + block(sel, b).getAsJsonArray("q").size());
 				phoneAccess(ctx);
 
 				AreaSelection area = ctx.computeOnClient(unused -> DataManager.getSelectionManager().getCurrentSelection());
