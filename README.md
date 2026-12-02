@@ -1,6 +1,8 @@
 <h1 align="center">Litescape</h1>
 
-<p align="center">简体中文 | <a href="#english">English ↓</a></p>
+<p align="center"><a href="#简体中文">简体中文</a> | <a href="#english">English</a></p>
+
+## 简体中文
 
 <p align="center">网页标签页里的 Litematica, 你的朋友还能实时围观你建造</p>
 
@@ -189,9 +191,6 @@ node --test desktop/*.test.mjs
 
 ## English
 
-<details>
-<summary><strong>English — click to expand / 点击展开英文</strong></summary>
-
 <p align="center">Litematica, but in a browser tab, and your friends can watch you build.</p>
 
 <p align="center"><a href="https://litescapemc.pages.dev">litescapemc.pages.dev</a> has a live demo of the viewer.</p>
@@ -376,5 +375,3 @@ To release the desktop app, bump `version` in `desktop/package.json`, merge, and
 ## Thanks
 
 [T3 Code](https://github.com/pingdotgg/t3code) was the reference for the viewer's look, themes and command palette. We copied their homework and they know it.
-
-</details>
