@@ -1,6 +1,6 @@
 <h1 align="center">Litescape</h1>
 
-<p align="center">简体中文 | <a href="README.en.md">English</a></p>
+<p align="center">简体中文 | <a href="#english">English ↓</a></p>
 
 <p align="center">网页标签页里的 Litematica, 你的朋友还能实时围观你建造</p>
 
@@ -186,3 +186,195 @@ node --test desktop/*.test.mjs
 ## 致谢
 
 [T3 Code](https://github.com/pingdotgg/t3code) 是这个预览器外观, 主题和命令面板的参考对象。我们抄了他们的作业, 而且他们也知道这事
+
+## English
+
+<details>
+<summary><strong>English — click to expand / 点击展开英文</strong></summary>
+
+<p align="center">Litematica, but in a browser tab, and your friends can watch you build.</p>
+
+<p align="center"><a href="https://litescapemc.pages.dev">litescapemc.pages.dev</a> has a live demo of the viewer.</p>
+
+<p align="center">
+  <img alt="Minecraft 1.21.1 to 26.3" src="https://img.shields.io/badge/Minecraft-1.21.1%E2%80%9326.3-555?style=flat-square">
+  <img alt="Fabric Loader 0.20.1+" src="https://img.shields.io/badge/Fabric_Loader-0.20.1%2B-555?style=flat-square">
+  <img alt="Litematica 0.29.1" src="https://img.shields.io/badge/Litematica-0.29.1-555?style=flat-square">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-555?style=flat-square"></a>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/viewer-dark.png">
+  <img alt="A cottage placement about 80% built. Placed blocks render normally, the unbuilt roof shows as see-through ghost blocks, and the side panel shows build progress and who can see the shared schematic." src="docs/images/viewer-light.png">
+</picture>
+
+Litescape is a Fabric mod for Minecraft 1.21.1 to 26.3. It shows your Litematica selection and placements (and [BuildPrint](https://modrinth.com/mod/buildprint) builds) as 3D models in a browser tab. Share a placement on a server that runs the mod and everyone can watch the roof not get built.
+
+## What you get
+
+- **A real 3D view.** Select an area in Litematica and it shows up at `http://127.0.0.1:8723/` with your resource pack's textures.
+- **Build progress.** Correct blocks look normal, missing ones are ghosts, wrong blocks are red, wrong orientation is amber, and redstone set up wrong (a backwards observer, a repeater on the wrong delay) is purple so it doesn't hide among cosmetic mistakes. "88 left" updates every 2 seconds. Press <kbd>N</kbd> to fly to the next wrong block and see what should be there.
+- **Entities in the materials list.** Item frames and the items in them, armor stands and their gear, paintings, minecarts, boats and end crystals count as materials, in rows marked "Entity item". Build progress doesn't check entities against the world yet, so those rows show what you need, not what's placed. The 3D view draws item frames with their item, paintings and armor stands as simple shapes, and other entities such as minecarts as small markers; hover one to see what it is. Mobs and dropped items are left out. What the schematic's chests, barrels and hoppers hold is listed too, in rows marked "In containers", so you can fill them once they're built; build progress doesn't check those either.
+- **Substitutes.** Built a hidden wall from cobblestone instead of stone on purpose? Walk to one of those blocks with <kbd>N</kbd> and choose "Accept cobblestone for stone in this build". Accepted blocks count as built, the legend shows how many there are, and the hover card still names what is really there. On a shared schematic only its owner or an operator can accept substitutes, and everyone who sees it gets the same list. Redstone parts such as repeaters, observers, pistons and hoppers can't be substituted, so a wrong delay stays purple.
+- **Build order.** The Order layer mode walks a schematic in survival order, one stage at a time, with the materials for each stage. Water waits for what holds it, and lava goes last so nobody makes obsidian by accident. It doesn't plan scaffolding or walking routes.
+- **What you still need.** While you play, the materials list counts what you carry, shulker boxes included, and shows how many of each block you have and how many you still need. Tick a material once it waits in a chest; ticks are kept per schematic in that browser, so they work in the app and exported pages too. Held and ticked materials sink to the bottom, and "Hide what I have" hides them. Your inventory stays on your computer and is never sent to the server or to the players you share with.
+- **Blueprint view.** Press <kbd>B</kbd> or pick Blueprint under the layer modes for a view without perspective, from the top, front (south), back, left or right. With Layer slicing, Top is a block-by-block floor plan of one layer. Drag to turn it and it stays flat. Shader packs need perspective, so Blueprint shows the build without them.
+- **Raw materials.** The materials list can count what you gather instead of the blocks you place: 64 stone bricks become 64 stone, 6 oak stairs become 3 oak logs, and concrete becomes sand, gravel and dye. It follows the server's own crafting and stonecutter recipes and stops at what you mine, farm or smelt. Each craft rounds up, and the list shows what's left over. It works in singleplayer and on servers that run Litescape.
+- **Farm test.** In the app, open a schematic file, click the AFK spot and the levers to pull, and press Run. A test server in the background fast-forwards the farm and tells you its items per hour and how many milliseconds it adds to every tick. Minecraft can stay closed. See [Farm test](#farm-test).
+- **Mob spawning.** A panel marks every block in view the dimension's farm mob could spawn on: a zombie in the Overworld, a zombified piglin in the Nether (torches don't stop those) and an enderman in the End. Handy for spawnproofing a farm. It only sees as far as the view, and it's off while a shader pack is on.
+- **Cross-dimension farms.** Connect the parts of a farm that live in different dimensions, like a gold farm on the Nether roof and its storage in the Overworld. The Portals panel shows where every portal really leads, by the game's own rules, and flags the ones that would send your items somewhere else.
+- **Sharing.** Click Share and other players with the mod can follow along. It's opt-in per placement. Only the owner or an op can unshare. Share a placement over one of your own shares and the two become one, so nobody sees the same spot listed twice.
+- **Export as web page.** Send a build to someone without the mod. It saves one `.html` file that opens by double-click in Chrome, Firefox or Safari, with no Minecraft, server or internet, and shows the build in the same viewer: layers, Order mode, hover and the materials list. A house-sized build comes to about 0.6 MB, most of it the viewer. Over 10 MB it warns you, and it won't make a file over 100 MB.
+- **Share requests.** Someone shares with you, you Accept or Deny. The server remembers. You can hide it again later.
+- **Notifications.** While you're in Minecraft, a system notification says when a share request arrives, when the owner updates a schematic you accepted, or when the build you have open is finished. Click one to jump to that view. On in the app, off in a browser until you turn them on in Settings → Notifications.
+- **Access control.** Everyone, only the players you pick, or only you (the default). The server enforces it.
+- **Load in Litematica.** One click drops a shared schematic into your game at its coordinates, chests and hoppers included.
+- **Surroundings.** Snapshot the land 8, 16 or 32 blocks around the build so it doesn't float in the void. Greyed out by default.
+- **Contributors.** Who placed how many matching blocks, with their Minecraft face. Buckets, pistons and `/fill` don't count. We checked for cheaters.
+- **Many servers.** The switcher remembers every server you've joined, per Minecraft account.
+- **Shader packs.** Iris and OptiFine packs, rendered in WebGL 2 (see below).
+- **More than one window.** In the app, File > New Window (<kbd>⌘N</kbd>, <kbd>Ctrl+N</kbd> on Windows and Linux) opens another viewer window, so the 3D view can sit on one monitor and the materials or a second build on the other. <kbd>⌘</kbd>-click a view in the sidebar, or pick it in the command palette with <kbd>⌘Enter</kbd>, to open it in its own window. Each window keeps its own view, server and panels. Theme, language and hidden shares apply to all of them. Up to four at once, since each one draws its build on the graphics card.
+- **Phone or tablet.** Keep the materials list and build progress on a second screen while Minecraft is full screen. Turn it on in Settings → Phone or tablet and scan the QR code. The phone can look but not change anything. Off until you turn it on; see [Privacy and security](#privacy-and-security).
+- **Viewer things.** Layer slicing, hover to identify a block, click to isolate a material, screenshots, turntable and build timelapse videos, a <kbd>⌘K</kbd> command palette, light and dark themes, and 10 languages.
+
+Type `/litweb` in game, or click the link in chat.
+
+The [wiki](https://github.com/GA16-24/Litescape/wiki) has step-by-step guides, every server setting and command, and answers to common problems.
+
+## Install
+
+Get the Litescape app. It finds your Minecraft instances, installs the mod and its dependencies, or makes you a ready-to-play instance.
+
+```sh
+brew install --cask GA16-24/tap/litescape   # macOS and Linux
+```
+
+On Windows, run the `.exe` from the [releases page](https://github.com/GA16-24/homebrew-tap/releases) (`win-arm64` on ARM). Linux without Homebrew: grab the `.AppImage`, `.deb` or `.rpm` there.
+
+The app reads the Minecraft Launcher, Prism, the Modrinth App and CurseForge. Click Install next to an instance, then start the game from it. Install pulls Fabric API, MaLiLib and Litematica if they're missing. It works on Fabric with Minecraft 1.21.1 to 26.3 and installs the jar built for that version. "Create Litescape instance" makes a launcher profile with everything in it; close the Minecraft Launcher first or it may overwrite the profile.
+
+The app opens schematic files too: Litematica's `.litematic`, WorldEdit's `.schem` and the structure `.nbt` files that structure blocks, datapacks and Create save. Double-click one, pick Litescape under "Open With", or drop one or more files on any of the app's windows or its Dock icon, and the file opens in the viewer. The app only reads them; it never moves or changes your files.
+
+The macOS build isn't notarized yet. The cask clears the quarantine flag. If you use the `.dmg`, allow it under System Settings → Privacy & Security.
+
+### Without the app
+
+One jar per Minecraft version, both sides. Drop it in `mods/` yourself.
+
+| Where             | Needs                                                                                                                                                                                                           |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Client            | Fabric Loader 0.20.1+, Fabric API, Litematica (and MaLiLib) or BuildPrint 0.1.46, this mod                                                                                                                      |
+| Server (optional) | Fabric server with the [jar from Modrinth](https://modrinth.com/mod/litescape) and [Fabric API](https://modrinth.com/mod/fabric-api) in `mods/`. No Litematica needed. See [Server settings](#server-settings). |
+
+There's one jar for each Litematica release line. Pick the one for your Minecraft version:
+
+| Jar ends in | Minecraft              |
+| ----------- | ---------------------- |
+| `+1.21.1`   | 1.21.1                 |
+| `+1.21.2`   | 1.21.2, 1.21.3         |
+| `+1.21.4`   | 1.21.4                 |
+| `+1.21.5`   | 1.21.5                 |
+| `+1.21.6`   | 1.21.6, 1.21.7, 1.21.8 |
+| `+1.21.9`   | 1.21.9, 1.21.10        |
+| `+1.21.11`  | 1.21.11                |
+| `+26.1`     | 26.1, 26.1.1, 26.1.2   |
+| `+26.2`     | 26.2                   |
+| `+26.3`     | 26.3                   |
+
+The jars before 26.2 are about 20 MB, because they carry the shader compiler (LWJGL's shaderc and SPIRV-Cross) that newer Minecraft ships itself.
+
+Without the server part, the client reads whatever chunks it has loaded and tells you how much of the area that covers.
+
+## Farm test
+
+Click **Test a farm** on the app's waiting screen, or use the app menu (<kbd>⌘⇧F</kbd>). The window lists the `.litematic`, `.schem` and `.nbt` files in each instance's `schematics` folder (where Create keeps its schematics too) and in WorldEdit's `config/worldedit/schematics`. **Open file…**, double-clicking a file or dropping one on the window adds any other. Pick one and the Farm test panel asks for:
+
+- **AFK spot.** Click Choose in 3D, then the block you'd stand on. A stand-in player waits there so mobs spawn and despawn like they would around you. Leave it empty for farms that don't need you nearby. If something is in the way, the app marks it red and names it.
+- **Levers and buttons.** Click Choose in 3D, then each one to use. The test pulls or presses each once, after the farm is built.
+- **Containers to keep full.** For farms that need feeding, like a furnace array: click Choose in 3D, then the chests, barrels or hoppers to fill, and pick an item for each, such as raw iron or coal. Each pick gets a numbered label in the 3D view that matches its row. The test tops them up all the time.
+- **Run for** 10 minutes, an hour or a day of game time, plus the dimension and biome to test in.
+
+Press **Run test**. The first run downloads the server from Fabric and Mojang, and Fabric API from Modrinth, which takes a minute. After that, Litescape on that server pastes the farm into an empty world, pulls your levers and fast-forwards with `/tick sprint`. An hour of game time takes under a second for a simple farm and up to about 20 seconds for one full of mobs. You get what the farm's chests and hoppers collected, per hour, and the **server cost**: how many of the 50 milliseconds a tick may take the farm adds. With furnaces, smokers or blast furnaces in the build, you also see how many items they smelted per hour and how close that is to their top speed. If your server's ticks already take 45 ms, a farm that adds 6 will make it lag.
+
+What it can't do yet: containers you don't keep full start empty, block data like a spawner's mob isn't copied, mobs and minecarts in the schematic are left out, and there's no terrain around the farm, so mob farm rates are a best case. The cost is measured on your computer, not your server's.
+
+The app learns how blocks look from the mod, so start Minecraft 26.3 with Litescape once before using it.
+
+## Test server
+
+The farm test runs on it, and you can use it yourself: open **Test server** from the waiting screen or the app menu (<kbd>⌘⇧S</kbd>). It's a Fabric server with Litescape and Fabric API and an empty world, listening on `127.0.0.1` only, so nobody else can join. Join it at `localhost`. The window shows the server's tick time, ticks per second and memory, buttons for day, clear weather, `/tick sprint 1d` and freezing ticks, and a console for any other command. It runs Minecraft 26.3, the newest version the app has a jar for, and needs Java 25, which the app takes from your launcher once you've started Minecraft 26.3 there, or from `JAVA_HOME`. Open folder shows the world and `server.properties`. Quitting the app saves the world and stops the server.
+
+## Shader packs
+
+Open the Shaders tab or press <kbd>V</kbd>. Packs come from your Iris `shaderpacks` folder; with none, the tab downloads popular ones from Modrinth. Pack settings, profiles and sliders are all there. Time of day, weather and resolution are under Scene.
+
+Tested: Complementary Reimagined and Unbound, BSL, MakeUp Ultra Fast, Sildur's Vibrant, Solas, Super Duper Vanilla, Bliss. Photon runs, but its sky comes out black.
+
+The mod preprocesses a pack like Iris does, compiles it with glslang, converts it with SPIRV-Cross, and the page runs the pass chain in WebGL 2. A browser isn't a GPU, so: no compute or geometry shaders, terrain only (no entities, clouds or particles), biome is always plains, and LabPBR maps aren't loaded yet.
+
+## Server settings
+
+`config/litweb-server.properties` appears on first start.
+
+| Key                     | Default    | Meaning                                                                                                |
+| ----------------------- | ---------- | ------------------------------------------------------------------------------------------------------ |
+| `region-read`           | `ops`      | Who may read areas for the selection view (`ops`, `everyone`, `none`). Others use their loaded chunks. |
+| `shared-progress`       | `everyone` | Who may request progress on shared schematics. Set `ops` if you worry about scouting.                  |
+| `max-shared-per-player` | `20`       | How many schematics one player can share at once.                                                      |
+| `terrain-capture`       | `ops`      | Who may include surroundings (`ops`, `everyone`, `none`). They can reveal ores and bases.              |
+| `terrain-max-margin`    | `32`       | Max blocks of surroundings, up to 64.                                                                  |
+
+Shares live in `<world>/litweb/`. Server reads only touch loaded chunks, so nobody can stall the server with a far-away selection.
+
+## Privacy and security
+
+The web server listens on `127.0.0.1` and rejects any `Host` or `Origin` that isn't the local page, so other websites and other computers can't read your world.
+
+Phone and tablet access is the one exception. It stays off until you turn it on in Settings on the computer itself, and it's off again the next time Minecraft starts unless you choose to keep it on. While it's on:
+
+- A second listener opens on your computer's local network address, like `192.168.1.20`, and nowhere else. It only answers devices with a private or link-local address that ask for that exact address.
+- Every request needs the pairing code from the QR code. It's 256 random bits and changes each time you turn access on. After the scan the phone keeps it in a cookie that page scripts can't read. Ten wrong codes turn access off.
+- A paired device sees what the viewer shows on your computer: your selection, placements and the schematics shared with you, their build progress, materials, chest contents and sign text, what's in your inventory, your player name, the servers you've joined with their addresses, and who's online. It can't share or unshare, answer share requests, load into Litematica, edit notes, access or substitutes, or touch shader packs or settings. The mod refuses those requests itself; the page also hides the buttons.
+- It's plain HTTP, so it isn't encrypted. Anyone on the same network who can capture traffic, such as on café, school or other shared Wi-Fi, can read the pairing code and see what the phone sees until you turn access off. Turn it on only on a network you trust. Anyone who sees the QR code can pair too.
+- Turning it off in Settings closes the listener at once. Your computer may ask whether Java can accept incoming connections; allow it on private networks.
+
+The server switcher keeps copies of what you opened in `~/.litescape/<your player UUID>/`. Other accounts on the computer can't see them. A copy is deleted once it's unshared or you lose access and you next visit that server. Removing someone's access doesn't un-download what they already have.
+
+An exported web page holds the build's blocks, its name, what its containers hold, the viewer's code and the block textures the build uses, taken from the resource pack you view it with. Those textures are Minecraft's or the pack's own PNG files, so send the file to friends, not to a public download page, and respect your resource pack's license. It has no world coordinates (positions count from the build's corner), no player names, UUIDs or skins, no contributors, no schematic author, no server name or address, and not the land captured around the build. Items in containers are named after their kind, since a custom name can be one a player typed, and sign text stays out for the same reason. Entities go in as their kind and the ids of the items they hold, never their names or UUIDs; the viewer, the phone view and shared schematics get the same. World coordinates and designer notes go in only if you switch them on in the export dialog, which lists what the file contains before you save it.
+
+The Shaders tab asks Modrinth for icons and download counts, and downloads the pack you pick. The desktop app asks GitHub for its newest release when it opens, at most once a day, so it can tell you an update is out. It never downloads the update itself. Notifications are made on your computer from what the page already has, and shown by your browser or operating system. Nothing else leaves your computer.
+
+## Limits
+
+- Views max out at 16,777,216 blocks (256×256×256). World reads max out at 4,194,304 because they run on the game thread, so big schematics get small margins.
+- The app opens Litematica `.litematic`, WorldEdit/Sponge `.schem` (Sponge versions 2 and 3) and structure `.nbt` files up to 256 MB. A structure with several palettes, like a shipwreck's variants, shows the first. A structure lists each of its blocks, so it tops out at about 10 million listed blocks, air included when the structure block saved it. Old MCEdit `.schematic` files with numeric block ids don't open.
+- Bells, conduits, decorated pots and a few other blocks the game draws with its own renderers show as outline boxes. Banners show their base color without patterns. Signs show their front text only, and not with a shader pack or in the desktop app's file viewer.
+- Entities aren't drawn while a shader pack is on, and armor stands show without their armor.
+- Biome tint is sampled once at the center.
+- The selection view refreshes when the selection changes or on <kbd>R</kbd>, not on edits inside it.
+
+## Development
+
+```sh
+./gradlew build                       # one mod jar per Minecraft version in build/libs/
+./gradlew :26.3:runClientGameTest     # boots the real client and tests the whole thing
+./gradlew productionTest -Ptest_minecraft=1.21.7  # the release jar in a real client on 1.21.7, plus a server boot
+node web-dev/serve.mjs                # web app on :8194 from the game test's fixtures
+./gradlew :26.3:shaderDev -Ppacks=<folder>  # shader API on :8195 without Minecraft
+node web-dev/expr.test.mjs            # custom-uniform expression tests
+node web-dev/ui-tokens.test.mjs       # colors, font sizes and radii stay on the tokens
+cd desktop && npm ci && npm start     # desktop app (run ./gradlew build first)
+node --test desktop/*.test.mjs
+```
+
+A desktop app run from source keeps its instance folders, opened schematics and test server in its own `Litescape Dev` app data folder (`~/Library/Application Support/Litescape Dev` on macOS), so it never touches the installed app's. `npm start -- --user-data-dir=<dir>` uses `<dir>` instead.
+
+`/dev?mode=offline|noworld|empty|full` switches the dev page between states. `PROBLEMS=40 node web-dev/serve.mjs` turns 40 placed blocks into problems, and `/dev?fix=3` fixes the third one, for checking the problem walk. The web app is plain ES modules with vendored three.js r170. No build step.
+
+To release the desktop app, bump `version` in `desktop/package.json`, merge, and push a `desktop-v<version>` tag. See [CONTRIBUTING.md](CONTRIBUTING.md) for the rest.
+
+## Thanks
+
+[T3 Code](https://github.com/pingdotgg/t3code) was the reference for the viewer's look, themes and command palette. We copied their homework and they know it.
+
+</details>
